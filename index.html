@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pointing Poker</title>
+    <meta
+      name="description"
+      content="A simple, real-time planning poker table for agile teams."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230F3D2E'/%3E%3Ctext x='32' y='42' font-size='30' text-anchor='middle' fill='%23E4C55E'%3E%E2%99%A0%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,500&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- ===================== CONNECTING OVERLAY ===================== -->
+      <div id="connecting" class="hidden">
+        <div class="spinner-card"></div>
+        <p id="connecting-text">Shuffling the deck…</p>
+      </div>
+
+      <!-- ===================== LANDING ===================== -->
+      <div id="landing">
+        <div class="landing-shell">
+          <div class="hero">
+            <div class="hero-eyebrow">Real-time estimation</div>
+            <h1>Deal the next<br /><em>story</em>, together.</h1>
+            <p class="lede">
+              A planning poker table for distributed teams. Start a hand, share
+              the link, and reveal everyone's estimate at once &mdash; no
+              sign-up, no server, just your browsers talking directly.
+            </p>
+            <div class="sequence-strip" aria-hidden="true">
+              <span>0</span><span>½</span><span>1</span><span>2</span
+              ><span>3</span><span>5</span><span>8</span><span>13</span
+              ><span>20</span><span>?</span>
+            </div>
+            <svg
+              class="hero-illustration"
+              viewBox="0 0 380 220"
+              aria-hidden="true"
+            >
+              <ellipse
+                cx="190"
+                cy="130"
+                rx="170"
+                ry="75"
+                fill="#175943"
+                stroke="#0A2921"
+                stroke-width="10"
+              />
+              <ellipse
+                cx="190"
+                cy="130"
+                rx="150"
+                ry="60"
+                fill="none"
+                stroke="#E4C55E"
+                stroke-width="1"
+                stroke-dasharray="3 5"
+                opacity="0.5"
+              />
+              <g transform="translate(190,128)">
+                <rect
+                  x="-46"
+                  y="-30"
+                  width="30"
+                  height="42"
+                  rx="5"
+                  fill="#F5EFE0"
+                  transform="rotate(-16)"
+                />
+                <rect
+                  x="-18"
+                  y="-34"
+                  width="30"
+                  height="42"
+                  rx="5"
+                  fill="#F5EFE0"
+                  transform="rotate(-5)"
+                />
+                <rect
+                  x="8"
+                  y="-34"
+                  width="30"
+                  height="42"
+                  rx="5"
+                  fill="#F5EFE0"
+                  transform="rotate(5)"
+                />
+                <rect
+                  x="32"
+                  y="-30"
+                  width="30"
+                  height="42"
+                  rx="5"
+                  fill="#F5EFE0"
+                  transform="rotate(16)"
+                />
+              </g>
+              <circle cx="60" cy="55" r="16" fill="#C9A227" />
+              <circle
+                cx="320"
+                cy="55"
+                r="12"
+                fill="#0A2921"
+                stroke="#E4C55E"
+                stroke-width="2"
+              />
+              <circle
+                cx="40"
+                cy="185"
+                r="12"
+                fill="#0A2921"
+                stroke="#E4C55E"
+                stroke-width="2"
+              />
+              <circle cx="335" cy="180" r="16" fill="#C9A227" />
+            </svg>
+          </div>
+
+          <div class="landing-card">
+            <p class="card-title">Get to the table</p>
+            <p class="card-sub">Enter your name to start or join a hand.</p>
+
+            <div class="tabs" role="tablist">
+              <button
+                class="tab-btn active"
+                id="tab-start"
+                role="tab"
+                aria-selected="true"
+              >
+                Start a session
+              </button>
+              <button
+                class="tab-btn"
+                id="tab-join"
+                role="tab"
+                aria-selected="false"
+              >
+                Join a session
+              </button>
+            </div>
+
+            <!-- Start form -->
+            <form id="form-start">
+              <div class="field">
+                <label for="start-name">Your name</label>
+                <input
+                  id="start-name"
+                  type="text"
+                  placeholder="e.g. Abhinav"
+                  maxlength="24"
+                  required
+                  autocomplete="off"
+                />
+              </div>
+              <div class="form-error" id="start-error"></div>
+              <button type="submit" class="btn-primary">Start session</button>
+            </form>
+
+            <!-- Join form -->
+            <form id="form-join" class="hidden">
+              <div class="field">
+                <label for="join-name">Your name</label>
+                <input
+                  id="join-name"
+                  type="text"
+                  placeholder="e.g. Abhinav"
+                  maxlength="24"
+                  required
+                  autocomplete="off"
+                />
+              </div>
+              <div class="field">
+                <label for="join-code">Session ID</label>
+                <input
+                  id="join-code"
+                  type="text"
+                  placeholder="ABC234"
+                  maxlength="8"
+                  required
+                  autocomplete="off"
+                />
+              </div>
+              <div class="form-error" id="join-error"></div>
+              <button type="submit" class="btn-primary" id="join-submit">
+                Join session
+              </button>
+            </form>
+
+            <p class="landing-note">
+              Sessions run peer-to-peer between browsers &mdash; if the host
+              leaves, the session ends. No sign-up, no data stored.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===================== SESSION ===================== -->
+      <div id="session" class="hidden">
+        <div class="banner hidden" id="banner"></div>
+
+        <div class="topbar">
+          <div class="topbar-brand">
+            <span class="suit">♠</span> Pointing Poker
+          </div>
+          <div class="topbar-right">
+            <div class="chip">
+              <span class="chip-dot"></span>
+              <span class="id-value" id="session-id-display"></span>
+              <button class="icon-btn" id="copy-id-btn" title="Copy session ID">
+                ⧉
+              </button>
+            </div>
+            <button class="btn-ghost" id="copy-link-btn">
+              Copy invite link
+            </button>
+            <button class="btn-brass hidden" id="reveal-btn">
+              Reveal votes
+            </button>
+            <button class="btn-ghost hidden" id="newround-btn">
+              New round
+            </button>
+            <button class="btn-ghost" id="leave-btn">Leave</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <div class="table-oval" id="table-oval">
+            <div class="table-center" id="table-center">
+              <textarea
+                class="story-name-input"
+                id="story-name"
+                rows="1"
+                maxlength="80"
+                placeholder="Story name"
+              ></textarea>
+              <textarea
+                class="story-desc-input"
+                id="story-desc"
+                rows="2"
+                maxlength="240"
+                placeholder="Short description (optional)"
+              ></textarea>
+              <div class="reveal-result hidden" id="reveal-result">
+                <div class="consensus-badge hidden" id="consensus-badge">
+                  🎉 Consensus!
+                </div>
+                <div class="avg-label">Most votes</div>
+                <div class="avg-value" id="avg-value">&mdash;</div>
+                <div class="tie-note hidden" id="tie-note"></div>
+              </div>
+            </div>
+            <!-- seats injected here -->
+          </div>
+        </div>
+
+        <div class="hand-wrap">
+          <div class="hand" id="hand"></div>
+        </div>
+
+        <div class="footer-note">
+          Peer-to-peer session &middot; hosted on GitHub Pages
+        </div>
+      </div>
+    </div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
