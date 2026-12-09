@@ -4,6 +4,20 @@
   var POINTS = ["0", "½", "1", "2", "3", "5", "8", "13", "20", "?"];
   var CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous chars
 
+  // STUN alone only helps two browsers discover each other's public address - 
+  //it doesn't work through symmetric NATs or many corporate/mobile firewalls,
+  // which is exactly the "works on one network, fails across different
+  // networks symptom. A TURN server relays traffic when a direct path isn't
+  // possible, This uses the Open Relay Project's free public TURN service
+  // (openrelayproject.org) with its published demo credentials.
+  var ICE_SERVERS = [
+    {uris: "stun:openrelay.metered.ca:80"},
+    {urls: "turn:openrelay metered,ca:so", username: "openrelayproject", credential: "openrelayproject"},
+    {urls: "turn:openrelay metered.ca:443", username: "openrelayproject", credentials: "openrelayproject"},
+    {urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential:"openrelayproject"},
+  ]
+  var PEER_OPTIONS = { config: { iceServers: ICE_SERVERS } };
+
   function genSessionId() {
     var s = "";
     for (var i = 0; i < 6; i++) {
@@ -90,12 +104,8 @@
   };
 
   // ---------- Tabs ----------
-  el.tabStart.addEventListener("click", function () {
-    switchTab("start");
-  });
-  el.tabJoin.addEventListener("click", function () {
-    switchTab("join");
-  });
+  el.tabStart.addEventListener("click", function () { switchTab("start"); });
+  el.tabJoin.addEventListener("click", function () { switchTab("join"); });
 
   function switchTab(which) {
     var startActive = which === "start";
@@ -142,7 +152,7 @@
     sessionId = genSessionId();
     var fullPeerId = "ppoker-" + sessionId;
 
-    peer = new Peer(fullPeerId);
+    peer = new Peer(fullPeerId, PEER_OPTIONS);
 
     peer.on("open", function () {
       state.participants[myId] = { name: myName, vote: null };
@@ -152,11 +162,18 @@
       renderAll();
     });
 
+    // The connection to the signaling broker (not the peer-to-peer link
+    // itself) can drop on flaky networks even while the tab stays open.
+    // Without reconnecting, the session still *looks* active to the host
+    // but is invisible to anyone trying to join.
+    peer.on ("disconnected", function() {
+      console.warn("Lost connection to the signaling server - reconnecting..");
+      if (!peer.destroyed) peer.reconnect();
+    });
+
     peer.on("connection", function (conn) {
       connections[conn.peer] = conn;
-      conn.on("data", function (data) {
-        handleHostMessage(conn, data);
-      });
+      conn.on("data", function (data) { handleHostMessage(conn, data); });
       conn.on("close", function () {
         delete connections[conn.peer];
         delete state.participants[conn.peer];
@@ -220,7 +237,13 @@
     sessionId = code;
     myId = genPeerId();
 
-    peer = new Peer(myId);
+    peer = new Peer(myId, PEER_OPTIONS);
+
+    peer.on ("disconnected", function() {
+      console.warn("Lost connection to the signaling server - reconnecting..");
+      if (!peer.destroyed) peer.reconnect();
+    });
+
 
     peer.on("open", function () {
       var conn = peer.connect("ppoker-" + sessionId, { reliable: true });
@@ -268,6 +291,15 @@
 
     peer.on("error", function (err) {
       console.error(err);
+      // The host's signaling connection can be mid-reconnect for a moment
+      // (see the "disconnected" handler above) - retry once before telling
+      // the person the session doesn't exist.
+      if (err.type === "peer-unavailable" && IretriedUnavailable){
+        retriedUnavailable = true;
+        showConnecting("Reconnecting..");
+        setTimeout (autemptConnectToHost, 1200); 
+        return;
+      }
       hideConnecting();
       if (err.type === "peer-unavailable") {
         el.joinError.textContent = "No session found with that ID.";
