@@ -4,11 +4,11 @@
   var POINTS = ["0", "½", "1", "2", "3", "5", "8", "13", "20", "?"];
   var CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous chars
 
-  // STUN alone only helps two browsers discover each other's public address - 
-  //it doesn't work through symmetric NATs or many corporate/mobile firewalls,
+  // STUN alone only helps two browsers discover each other's public address -
+  // it doesn't work through symmetric NATs or many corporate/mobile firewalls,
   // which is exactly the "works on one network, fails across different
-  // networks symptom. A TURN server relays traffic when a direct path isn't
-  // possible, This uses the Open Relay Project's free public TURN service
+  // networks" symptom. A TURN server relays traffic when a direct path isn't
+  // possible. This uses the Open Relay Project's free public TURN service
   // (openrelayproject.org) with its published demo credentials.
   var ICE_SERVERS = [
     {urls: "stun:openrelay.metered.ca:80"},
@@ -18,11 +18,37 @@
   ];
   var PEER_OPTIONS = { config: { iceServers: ICE_SERVERS } };
 
+  // Safety net: PeerJS constructs `new RTCPeerConnection(config)` deep inside
+  // its own negotiator without a try/catch. If the browser rejects the ICE
+  // server list - most commonly because a privacy/VPN/ad-block extension
+  // intercepts and rewrites WebRTC's config before it reaches the browser's
+  // own validation - it surfaces as an uncaught SyntaxError rather than
+  // going through peer.on("error"). Catch it here so the app fails with a
+  // clear message instead of silently dying.
+  window.addEventListener("error", function (e) {
+    var msg = (eS& e-message) I|**;
+    if (msg.indexOf ("RTCPeerConnection") === -1 && msg.indexQf("ICE server") === -1) return;
+    hideConnectingSafe();
+    showFatalIceError();
+  });
+
+  function hideConnectingSafe() {
+    var overlay = document.getElementById("Connecting...");
+    if (overlay) overlay.classList.add("hidden");
+  }
+
+  function showFatalIceError) {
+    if (document.getElementById("fatal-ice-banner")) return;
+    var div = document.createElement("div");
+    div.id = "fatal-ice-banner";
+    div.className = "banner";
+    div.textContent = "Your browser blocked the connection setup. This is almost always a privacy/VPN/ad-blocker browser extension rewriting WebRTC settings!"
+    document.body.insertBefore(div, document.body.firstChild);
+  }
+
   function genSessionId() {
     var s = "";
-    for (var i = 0; i < 6; i++) {
-      s += CHARSET[Math.floor(Math.random() * CHARSET.length)];
-    }
+    for (var i = 0; i < 6; i++) { s += CHARSET[Math.floor(Math.random() * CHARSET.length)]; }
     return s;
   }
   function genPeerId() {
@@ -53,16 +79,16 @@
   var myName = "";
   var sessionId = "";
   var peer = null;
-  var hostConn = null; // participant -> host connection
-  var connections = {}; // host: peerId -> connection
-  var seatNodes = {}; // participant id -> { seat, cardFlip, cardFront, cardBack, nameTag }
-  var wasRevealed = false; // tracks reveal transitions so the celebration fires once
+  var hostConn = null;       // participant -> host connection
+  var connections = {};      // host: peerId -> connection
+  var seatNodes = {};        // participant id -> { seat, cardFlip, cardFront, cardBack, nameTag }
+  var wasRevealed = false;   // tracks reveal transitions so the celebration fires once
 
   var state = {
     storyName: "New story",
     storyDescription: "",
     revealed: false,
-    participants: {}, // id -> { name, vote }
+    participants: {} // id -> { name, vote }
   };
 
   // ---------- DOM refs ----------
@@ -100,7 +126,7 @@
     avgValue: document.getElementById("avg-value"),
     tieNote: document.getElementById("tie-note"),
 
-    hand: document.getElementById("hand"),
+    hand: document.getElementById("hand")
   };
 
   // ---------- Tabs ----------
@@ -167,7 +193,7 @@
     // Without reconnecting, the session still *looks* active to the host
     // but is invisible to anyone trying to join.
     peer.on ("disconnected", function() {
-      console.warn("Lost connection to the signaling server - reconnecting..");
+      console.warn("Lost connection to the signaling server - reconnecting...");
       if (!peer.destroyed) peer.reconnect();
     });
 
@@ -189,8 +215,7 @@
         startSession(name);
       } else {
         hideConnecting();
-        el.startError.textContent =
-          "Couldn't start session (" + err.type + "). Please try again.";
+        el.startError.textContent = "Couldn't start session (" + err.type + "). Please try again.";
       }
     });
   }
@@ -213,9 +238,7 @@
   function broadcastState() {
     var payload = { type: "state", state: state };
     Object.keys(connections).forEach(function (id) {
-      try {
-        connections[id].send(payload);
-      } catch (e) {}
+      try { connections[id].send(payload); } catch (e) { }
     });
   }
 
@@ -237,26 +260,38 @@
     sessionId = code;
     myId = genPeerId();
 
+    var retriedUnavailable = false;
+
     peer = new Peer(myId, PEER_OPTIONS);
 
     peer.on ("disconnected", function() {
-      console.warn("Lost connection to the signaling server - reconnecting..");
+      console.warn("Lost connection to the signaling server - reconnecting...");
       if (!peer.destroyed) peer.reconnect();
     });
 
 
     peer.on("open", function () {
-      var conn = peer.connect("ppoker-" + sessionId, { reliable: true });
+      attemptConnectToHost();
+    }
+
+    function attemptConnectToHost() {
+      var conn;
+      try {
+        conn = peer.connect("ppoker-" + sessionId, { reliable: true });
+      } catch (e) {
+        console.error(e);
+        hideConnecting();
+        showFatalIceError();
+        resetJoinButton();
+        return;
+      }
       hostConn = conn;
 
       var connectTimeout = setTimeout(function () {
         hideConnecting();
-        el.joinError.textContent =
-          "Couldn't find that session. Check the ID and try again.";
+        el.joinError.textContent = "Couldn't reach that session. Check the ID or try a different network if this keeps happening.";
         resetJoinButton();
-        try {
-          conn.close();
-        } catch (e) {}
+        try { conn.close(); } catch (e) { }
       }, 8000);
 
       conn.on("open", function () {
@@ -283,29 +318,28 @@
         clearTimeout(connectTimeout);
         console.error(err);
         hideConnecting();
-        el.joinError.textContent =
-          "Couldn't find that session. Check the ID and try again.";
+        el.joinError.textContent = "Couldn't reach that session. Check the ID or try a different network if this keeps happening.";
         resetJoinButton();
       });
-    });
+    }
 
     peer.on("error", function (err) {
       console.error(err);
       // The host's signaling connection can be mid-reconnect for a moment
       // (see the "disconnected" handler above) - retry once before telling
       // the person the session doesn't exist.
-      if (err.type === "peer-unavailable" && IretriedUnavailable){
+      if (err.type === "peer-unavailable" && !retriedUnavailable){
         retriedUnavailable = true;
-        showConnecting("Reconnecting..");
-        setTimeout (autemptConnectToHost, 1200); 
+        showConnecting("Reconnecting...");
+        setTimeout (attemptConnectToHost, 1200); 
         return;
       }
       hideConnecting();
       if (err.type === "peer-unavailable") {
-        el.joinError.textContent = "No session found with that ID.";
+        el.joinError.textContent = "No session found with that ID. Double-check the code with the host.";
       } else {
         el.joinError.textContent =
-          "Connection error (" + err.type + "). Please try again.";
+          "Connection error (" + err.type + "). This can happen on restrictive networks - try again, or switch networks.";
       }
       resetJoinButton();
     });
@@ -320,11 +354,7 @@
     copyText(sessionId, el.copyIdBtn, "✓");
   });
   el.copyLinkBtn.addEventListener("click", function () {
-    var link =
-      window.location.origin +
-      window.location.pathname +
-      "?session=" +
-      sessionId;
+    var link = window.location.origin + window.location.pathname + "?session=" + sessionId;
     copyText(link, el.copyLinkBtn, "Link copied");
   });
 
@@ -332,21 +362,12 @@
     var original = btn.textContent;
     function done() {
       btn.textContent = successLabel || "Copied";
-      setTimeout(function () {
-        btn.textContent = original;
-      }, 1400);
+      setTimeout(function () { btn.textContent = original; }, 1400);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(done)
-        .catch(function () {
-          fallbackCopy(text);
-          done();
-        });
+      navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text); done(); });
     } else {
-      fallbackCopy(text);
-      done();
+      fallbackCopy(text); done();
     }
   }
   function fallbackCopy(text) {
@@ -356,9 +377,7 @@
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
-    try {
-      document.execCommand("copy");
-    } catch (e) {}
+    try { document.execCommand("copy"); } catch (e) { }
     document.body.removeChild(ta);
   }
 
@@ -417,12 +436,9 @@
   }
 
   function disableVoting() {
-    Array.prototype.forEach.call(
-      el.hand.querySelectorAll(".point-card"),
-      function (btn) {
+    Array.prototype.forEach.call(el.hand.querySelectorAll(".point-card"), function (btn) {
         btn.disabled = true;
-      },
-    );
+    });
     el.revealBtn.disabled = true;
     el.newroundBtn.disabled = true;
   }
@@ -445,9 +461,7 @@
       btn.style.setProperty("--r", angle.toFixed(1) + "deg");
       btn.style.setProperty("--y", lift.toFixed(1) + "px");
 
-      btn.addEventListener("click", function () {
-        castVote(val);
-      });
+      btn.addEventListener("click", function () { castVote(val); });
       el.hand.appendChild(btn);
     });
   }
@@ -509,20 +523,13 @@
 
       // Order tied values low-to-high on the estimation scale (not
       // alphabetically) so the note and the chosen value make sense.
-      topValues.sort(function (a, b) {
-        return pointRank(a) - pointRank(b);
-      });
+      topValues.sort(function (a, b) { return pointRank(a) - pointRank(b); });
 
       if (topValues.length > 1) {
         var chosen = topValues[topValues.length - 1]; // highest-ranked of the tie
         el.avgValue.textContent = chosen;
         el.avgValue.classList.add("is-tie");
-        el.tieNote.textContent =
-          "There's a tie between " +
-          formatList(topValues) +
-          " — going with " +
-          chosen +
-          ".";
+        el.tieNote.textContent = "There's a tie between " + formatList(topValues) + " — going with " + chosen + ".";
         el.tieNote.classList.remove("hidden");
       } else {
         el.avgValue.textContent = topValues.length ? topValues[0] : "—";
@@ -532,20 +539,13 @@
       el.revealResult.classList.remove("hidden");
 
       // Consensus: everyone present has voted, and every vote matches.
-      var allVoted =
-        ids.length >= 2 &&
-        ids.every(function (id) {
-          return state.participants[id].vote != null;
-        });
+      var allVoted = ids.length >= 2 && ids.every(function (id) { return state.participants[id].vote != null; });
       var distinctVotes = {};
-      ids.forEach(function (id) {
-        distinctVotes[state.participants[id].vote] = true;
-      });
+      ids.forEach(function (id) { distinctVotes[state.participants[id].vote] = true; });
       var isConsensus = allVoted && Object.keys(distinctVotes).length === 1;
 
       if (isConsensus) {
-        el.consensusBadge.textContent =
-          "🎉 Consensus on " + state.participants[ids[0]].vote + "!";
+        el.consensusBadge.textContent = "🎉 Consensus on " + state.participants[ids[0]].vote + "!";
         el.consensusBadge.classList.remove("hidden");
       } else {
         el.consensusBadge.classList.add("hidden");
@@ -584,8 +584,7 @@
         piece.style.color = Math.random() < 0.5 ? "#C9A227" : "#F5EFE0";
         piece.style.fontSize = (14 + Math.random() * 10).toFixed(0) + "px";
       } else {
-        piece.style.background =
-          colors[Math.floor(Math.random() * colors.length)];
+        piece.style.background = colors[Math.floor(Math.random() * colors.length)];
         piece.style.width = (6 + Math.random() * 6).toFixed(0) + "px";
         piece.style.height = (10 + Math.random() * 8).toFixed(0) + "px";
         piece.style.borderRadius = "2px";
@@ -593,16 +592,9 @@
 
       piece.style.left = (Math.random() * 100).toFixed(1) + "vw";
       piece.style.animationDelay = (Math.random() * 0.4).toFixed(2) + "s";
-      piece.style.animationDuration =
-        (2 + Math.random() * 1.3).toFixed(2) + "s";
-      piece.style.setProperty(
-        "--rot",
-        (Math.random() * 720 - 360).toFixed(0) + "deg",
-      );
-      piece.style.setProperty(
-        "--drift",
-        (Math.random() * 160 - 80).toFixed(0) + "px",
-      );
+      piece.style.animationDuration = (2 + Math.random() * 1.3).toFixed(2) + "s";
+      piece.style.setProperty("--rot", (Math.random() * 720 - 360).toFixed(0) + "deg");
+      piece.style.setProperty("--drift", (Math.random() * 160 - 80).toFixed(0) + "px");
 
       container.appendChild(piece);
     }
@@ -620,22 +612,17 @@
   function renderHandSelection() {
     var mine = state.participants[myId];
     var myVote = mine ? mine.vote : null;
-    Array.prototype.forEach.call(
-      el.hand.querySelectorAll(".point-card"),
-      function (btn) {
-        var v = btn.getAttribute("data-value");
-        btn.classList.toggle("selected", v === myVote);
-        btn.disabled = !!state.revealed;
-      },
-    );
+    Array.prototype.forEach.call(el.hand.querySelectorAll(".point-card"), function (btn) {
+      var v = btn.getAttribute("data-value");
+      btn.classList.toggle("selected", v === myVote);
+      btn.disabled = !!state.revealed;
+    });
   }
 
   function renderControls() {
     if (!isHost) return;
     var ids = Object.keys(state.participants);
-    var anyVotes = ids.some(function (id) {
-      return state.participants[id].vote != null;
-    });
+    var anyVotes = ids.some(function (id) { return state.participants[id].vote != null; });
     el.revealBtn.disabled = state.revealed || !anyVotes;
   }
 
@@ -665,13 +652,7 @@
     seat.appendChild(flip);
     seat.appendChild(nameTag);
 
-    var record = {
-      seat: seat,
-      flip: flip,
-      front: front,
-      back: back,
-      nameTag: nameTag,
-    };
+    var record = { seat: seat, flip: flip, front: front, back: back, nameTag: nameTag };
     seatNodes[id] = record;
     return record;
   }
@@ -718,9 +699,8 @@
         rec.seat.style.top = "";
         flow.appendChild(rec.seat);
       } else {
-        var angle = (2 * Math.PI * i) / Math.max(ids.length, 1) - Math.PI / 2;
-        var rx = 44,
-          ry = 40;
+        var angle = (2 * Math.PI * i / Math.max(ids.length, 1)) - Math.PI / 2;
+        var rx = 44, ry = 40;
         var x = 50 + rx * Math.cos(angle);
         var y = 50 + ry * Math.sin(angle);
         rec.seat.style.left = x + "%";
@@ -733,4 +713,6 @@
   window.addEventListener("resize", function () {
     if (!el.session.classList.contains("hidden")) renderSeats();
   });
+  
 })();
+
