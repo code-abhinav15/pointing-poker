@@ -26,7 +26,7 @@
   // going through peer.on("error"). Catch it here so the app fails with a
   // clear message instead of silently dying.
   window.addEventListener("error", function (e) {
-    var msg = (eS& e-message) I|**;
+    var msg = (e && e.message) || "";
     if (msg.indexOf ("RTCPeerConnection") === -1 && msg.indexQf("ICE server") === -1) return;
     hideConnectingSafe();
     showFatalIceError();
