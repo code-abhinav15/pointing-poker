@@ -37,7 +37,7 @@
     if (overlay) overlay.classList.add("hidden");
   }
 
-  function showFatalIceError) {
+  function showFatalIceError() {
     if (document.getElementById("fatal-ice-banner")) return;
     var div = document.createElement("div");
     div.id = "fatal-ice-banner";
@@ -264,7 +264,7 @@
 
     peer = new Peer(myId, PEER_OPTIONS);
 
-    peer.on ("disconnected", function() {
+    peer.on("disconnected", function() {
       console.warn("Lost connection to the signaling server - reconnecting...");
       if (!peer.destroyed) peer.reconnect();
     });
@@ -272,7 +272,7 @@
 
     peer.on("open", function () {
       attemptConnectToHost();
-    }
+    });
 
     function attemptConnectToHost() {
       var conn;
@@ -715,4 +715,3 @@
   });
   
 })();
-
